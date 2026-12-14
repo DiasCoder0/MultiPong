@@ -1,4 +1,4 @@
-# 🎮 NEON PONG  DELUXE
+# 🎮 MULTI PONG  DELUXE
 
 Pong game modern dengan OpenGL rendering, 3 map, 3 level AI, dan BGM prosedural.
 
