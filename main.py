@@ -676,7 +676,7 @@ def draw_menu(fonts, tick, map_idx, diff_key, game_mode):
     # ── Mode selector ────────────────────────────────────────────────────────
     draw_text_gl(fonts["med"], "MODE", (200, 200, 255), WIDTH // 2, 185)
 
-    modes      = ["1P  vs  AI", "2P  vs  2P"]
+    modes      = ["1P  vs  AI", "1P  vs  2P"]
     mode_descs = ["Player 1: W/S   |   AI controls right",
                   "Player 1: W/S   |   Player 2: UP/DOWN"]
     for i, label in enumerate(modes):
