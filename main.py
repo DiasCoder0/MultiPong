@@ -85,11 +85,14 @@ MAPS = [
 
 # ═════════════════════════════════════════════════════════════════════════════
 #  DIFFICULTY SETTINGS
+#  ball_speed  – kecepatan awal bola (makin tinggi level makin cepat)
+#  ball_max    – batas maksimum kecepatan bola saat rally
+#  react/max_mul/predict/noise – parameter AI (diabaikan di mode 2P)
 # ═════════════════════════════════════════════════════════════════════════════
 DIFFICULTIES = {
-    "EASY"  : {"react": 0.45, "max_mul": 0.80, "predict": 0.00, "noise": 22},
-    "MEDIUM": {"react": 0.75, "max_mul": 1.10, "predict": 0.30, "noise": 10},
-    "HARD"  : {"react": 1.00, "max_mul": 1.55, "predict": 0.80, "noise":  2},
+    "EASY"  : {"ball_speed": 5.0,  "ball_max": 10.0, "react": 0.45, "max_mul": 0.80, "predict": 0.00, "noise": 22},
+    "MEDIUM": {"ball_speed": 6.5,  "ball_max": 13.0, "react": 0.75, "max_mul": 1.10, "predict": 0.30, "noise": 10},
+    "HARD"  : {"ball_speed": 9.0,  "ball_max": 16.0, "react": 1.00, "max_mul": 1.55, "predict": 0.80, "noise":  2},
 }
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -383,13 +386,19 @@ class Ball:
     BASE_SPEED = 6.5
 
     def __init__(self, map_def: dict):
-        self._colors = map_def["ball_colors"]
+        self._colors    = map_def["ball_colors"]
+        self._base_spd  = self.BASE_SPEED   # diupdate dari difficulty sebelum reset
+        self._ball_max  = 13.0
         self.reset()
+
+    def set_difficulty(self, diff_cfg: dict):
+        self._base_spd = diff_cfg["ball_speed"]
+        self._ball_max = diff_cfg["ball_max"]
 
     def reset(self):
         self.x = WIDTH  // 2
         self.y = HEIGHT // 2
-        self.speed = self.BASE_SPEED
+        self.speed = self._base_spd
         ang  = random.choice([-1, 1]) * random.uniform(math.pi * 0.15, math.pi * 0.35)
         dirn = random.choice([0, math.pi])
         self.vx = math.cos(dirn + ang) * self.speed
@@ -606,7 +615,7 @@ BG_RENDERERS = [draw_bg_neon, draw_bg_lava, draw_bg_arctic]
 # ═════════════════════════════════════════════════════════════════════════════
 #  HUD
 # ═════════════════════════════════════════════════════════════════════════════
-def draw_hud(fonts, player: Paddle, ai: Paddle, map_idx: int):
+def draw_hud(fonts, player: Paddle, ai: Paddle, map_idx: int, game_mode: int):
     pr, pg, pb = player.color
     # player.color / ai.color are 0.0-1.0 floats — convert once to 0-255 ints
     pr, pg, pb = player.color
@@ -636,8 +645,10 @@ def draw_hud(fonts, player: Paddle, ai: Paddle, map_idx: int):
     # dim label — 70% of the base color
     p_dim = (int(p_col[0] * 0.7), int(p_col[1] * 0.7), int(p_col[2] * 0.7))
     a_dim = (int(a_col[0] * 0.7), int(a_col[1] * 0.7), int(a_col[2] * 0.7))
-    draw_text_gl(fonts["sm"], "PLAYER", p_dim, WIDTH // 4,    90)
-    draw_text_gl(fonts["sm"], "AI",     a_dim, 3*WIDTH // 4, 90)
+    p_label = "PLAYER 1" if game_mode == 1 else "PLAYER"
+    a_label = "PLAYER 2" if game_mode == 1 else "AI"
+    draw_text_gl(fonts["sm"], p_label, p_dim, WIDTH // 4,    90)
+    draw_text_gl(fonts["sm"], a_label, a_dim, 3*WIDTH // 4, 90)
 
     # map name top-center subtle
     mname = MAPS[map_idx]["name"]
@@ -647,7 +658,7 @@ def draw_hud(fonts, player: Paddle, ai: Paddle, map_idx: int):
 # ═════════════════════════════════════════════════════════════════════════════
 #  MENU  (title / map / difficulty selection all in one screen)
 # ═════════════════════════════════════════════════════════════════════════════
-def draw_menu(fonts, tick, map_idx, diff_key):
+def draw_menu(fonts, tick, map_idx, diff_key, game_mode):
     map_def = MAPS[map_idx]
     BG_RENDERERS[map_idx](map_def, tick)
 
@@ -657,45 +668,70 @@ def draw_menu(fonts, tick, map_idx, diff_key):
     g = int(0   + 60  * pulse)
     b = int(200 + 55  * pulse)
     tc = (min(255, r + 80), g, min(255, b + 40))
-    draw_text_gl(fonts["xl"], "MULTIPONG", tc, WIDTH // 2, 90,
+    draw_text_gl(fonts["xl"], "MULTIPONG", tc, WIDTH // 2, 75,
                  glow=True, glow_color=(40, 0, 80))
 
-    draw_text_gl(fonts["sm2"], "DELUXE  EDITION", (160, 160, 220), WIDTH // 2, 145)
+    draw_text_gl(fonts["sm2"], "DELUXE  EDITION", (160, 160, 220), WIDTH // 2, 128)
+
+    # ── Mode selector ────────────────────────────────────────────────────────
+    draw_text_gl(fonts["med"], "MODE", (200, 200, 255), WIDTH // 2, 185)
+
+    modes      = ["1P  vs  AI", "2P  vs  2P"]
+    mode_descs = ["Player 1: W/S   |   AI controls right",
+                  "Player 1: W/S   |   Player 2: UP/DOWN"]
+    for i, label in enumerate(modes):
+        mx  = WIDTH // 2 + (i - 1) * 240 + 120
+        my  = 230
+        sel = (i == game_mode)
+        col_on  = (0, 255, 180) if i == 0 else (255, 160, 0)
+        cr, cg, cb = (c / 255 for c in col_on)
+        bx, by, bw, bh = mx - 105, my - 20, 210, 40
+        if sel:
+            gl_rect(bx - 2, by - 2, bw + 4, bh + 4, cr, cg, cb, 0.55)
+        gl_rect(bx, by, bw, bh,
+                cr * 0.25 if sel else 0.07,
+                cg * 0.25 if sel else 0.07,
+                cb * 0.25 if sel else 0.07, 0.95)
+        draw_text_gl(fonts["sm"], label, col_on if sel else (130, 130, 155), mx, my)
+
+    draw_text_gl(fonts["xs"], mode_descs[game_mode], (120, 180, 140), WIDTH // 2, 265)
+    draw_text_gl(fonts["xs"], "< TAB to switch mode >", (100, 100, 140), WIDTH // 2, 288)
 
     # ── Map selector ─────────────────────────────────────────────────────────
-    draw_text_gl(fonts["med"], "MAP", (200, 200, 255), WIDTH // 2, 215)
+    draw_text_gl(fonts["med"], "MAP", (200, 200, 255), WIDTH // 2, 325)
 
     for i, m in enumerate(MAPS):
         mx = WIDTH // 2 + (i - 1) * 240
-        my = 265
+        my = 372
         selected = (i == map_idx)
         mr, mg, mb = MAPS[i]["player"]
         alpha = 1.0 if selected else 0.4
-        # box
-        bx, by, bw, bh = mx - 90, my - 22, 180, 44
+        bx, by, bw, bh = mx - 90, my - 20, 180, 40
         if selected:
             gl_rect(bx - 2, by - 2, bw + 4, bh + 4, mr, mg, mb, 0.5)
         gl_rect(bx, by, bw, bh, mr * alpha * 0.3, mg * alpha * 0.3, mb * alpha * 0.3, 0.9)
         col = (int(mr * 255), int(mg * 255), int(mb * 255)) if selected else (140, 140, 160)
         draw_text_gl(fonts["sm"], m["name"], col, mx, my)
 
-    draw_text_gl(fonts["xs"], "< LEFT / RIGHT to cycle >", (120, 120, 160), WIDTH // 2, 305)
+    draw_text_gl(fonts["xs"], "< LEFT / RIGHT to cycle >", (100, 100, 140), WIDTH // 2, 408)
 
     # ── Difficulty selector ───────────────────────────────────────────────────
-    draw_text_gl(fonts["med"], "DIFFICULTY", (200, 200, 255), WIDTH // 2, 365)
+    diff_label = "DIFFICULTY  (ball speed)" if game_mode == 1 else "DIFFICULTY  (AI + ball speed)"
+    draw_text_gl(fonts["med"], diff_label, (200, 200, 255), WIDTH // 2, 450)
 
-    diff_keys = list(DIFFICULTIES.keys())
+    diff_keys  = list(DIFFICULTIES.keys())
     diff_colors = {
         "EASY"  : (0.2,  1.0,  0.2),
         "MEDIUM": (1.0,  0.9,  0.1),
         "HARD"  : (1.0,  0.2,  0.2),
     }
+    diff_speeds = {"EASY": "Ball speed: SLOW", "MEDIUM": "Ball speed: NORMAL", "HARD": "Ball speed: FAST"}
     for i, dk in enumerate(diff_keys):
         mx = WIDTH // 2 + (i - 1) * 220
-        my = 415
+        my = 497
         selected = (dk == diff_key)
         dr, dg, db = diff_colors[dk]
-        bx, by, bw, bh = mx - 85, my - 22, 170, 44
+        bx, by, bw, bh = mx - 85, my - 20, 170, 40
         if selected:
             gl_rect(bx - 2, by - 2, bw + 4, bh + 4, dr, dg, db, 0.6)
         gl_rect(bx, by, bw, bh,
@@ -705,15 +741,15 @@ def draw_menu(fonts, tick, map_idx, diff_key):
         col = (int(dr * 255), int(dg * 255), int(db * 255)) if selected else (140, 140, 160)
         draw_text_gl(fonts["sm"], dk, col, mx, my)
 
-    draw_text_gl(fonts["xs"], "1=EASY   2=MEDIUM   3=HARD", (120, 120, 160), WIDTH // 2, 455)
+    draw_text_gl(fonts["xs"], "1=EASY   2=MEDIUM   3=HARD      " + diff_speeds[diff_key],
+                 (120, 120, 160), WIDTH // 2, 533)
 
     # ── Start prompt ─────────────────────────────────────────────────────────
     blink = (tick // 22) % 2 == 0
     bc    = (220, 220, 255) if blink else (100, 100, 140)
-    draw_text_gl(fonts["med"], "PRESS  ENTER / SPACE  TO  PLAY", bc, WIDTH // 2, 525)
+    draw_text_gl(fonts["med"], "PRESS  ENTER / SPACE  TO  PLAY", bc, WIDTH // 2, 585)
 
-    draw_text_gl(fonts["xs"], "W / S  –  paddle     ESC  –  menu     M  –  mute", (90, 90, 120), WIDTH // 2, 575)
-    draw_text_gl(fonts["xs"], f"First to {WINNING_SCORE} wins!", (160, 160, 90), WIDTH // 2, 605)
+    draw_text_gl(fonts["xs"], "ESC – quit     M – mute/unmute BGM", (80, 80, 110), WIDTH // 2, 625)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -767,13 +803,15 @@ def main():
     tick         = 0
     map_idx      = 0
     diff_key     = "MEDIUM"
+    game_mode    = 0          # 0 = 1P vs AI,  1 = 2P vs 2P
     winner_name  = ""
     winner_color = (1.0, 1.0, 1.0)
     particles: list[Particle] = []
 
     map_def = MAPS[map_idx]
     ball    = Ball(map_def)
-    player  = Paddle(30,                   map_def, is_ai=False)
+    ball.set_difficulty(DIFFICULTIES[diff_key])
+    player  = Paddle(30,                    map_def, is_ai=False)
     ai_pad  = Paddle(WIDTH - 30 - PADDLE_W, map_def, is_ai=True)
 
     bgm.play(f"lobby_{map_def['bgm_style']}")
@@ -824,6 +862,7 @@ def main():
 
                 elif event.key in (K_RETURN, K_KP_ENTER, K_SPACE):
                     if state == ST_MENU:
+                        ball.set_difficulty(DIFFICULTIES[diff_key])
                         reset_game()
                         state = ST_PLAY
                         bgm.stop()
@@ -836,10 +875,15 @@ def main():
 
                 elif event.key == K_r and state == ST_OVER:
                     # R → rematch langsung tanpa lewat menu
+                    ball.set_difficulty(DIFFICULTIES[diff_key])
                     reset_game()
                     state = ST_PLAY
                     bgm.stop()
                     bgm.play(f"game_{map_def['bgm_style']}")
+
+                # Mode toggle (menu only)
+                elif event.key == K_TAB and state == ST_MENU:
+                    game_mode = 1 - game_mode   # toggle 0 ↔ 1
 
                 # Map cycling (menu only)
                 elif event.key == K_LEFT and state == ST_MENU:
@@ -868,7 +912,7 @@ def main():
 
         # ── MENU ──────────────────────────────────────────────────────────────
         if state == ST_MENU:
-            draw_menu(fonts, tick, map_idx, diff_key)
+            draw_menu(fonts, tick, map_idx, diff_key, game_mode)
             pygame.display.flip()
             continue
 
@@ -884,13 +928,14 @@ def main():
 
         player.move_human(keys, K_w, K_s)
 
-        # AI speed scales gently with ball speed on top of difficulty
-        spd_bonus = (ball.speed - Ball.BASE_SPEED) * 0.03
-        tweaked = {
-            **diff_cfg,
-            "max_mul": diff_cfg["max_mul"] + spd_bonus,
-        }
-        ai_pad.move_ai(ball, tweaked)
+        if game_mode == 1:
+            # 2P — kanan dikontrol UP / DOWN
+            ai_pad.move_human(keys, K_UP, K_DOWN)
+        else:
+            # 1P vs AI
+            spd_bonus = (ball.speed - ball._base_spd) * 0.03
+            tweaked = {**diff_cfg, "max_mul": diff_cfg["max_mul"] + spd_bonus}
+            ai_pad.move_ai(ball, tweaked)
         ball.update(particles)
 
         # ── Collision ─────────────────────────────────────────────────────────
@@ -905,7 +950,7 @@ def main():
 
                 rel  = (ball.y - (paddle.y + paddle.h / 2)) / (paddle.h / 2)
                 ball.vy = rel * ball.speed * 1.15
-                ball.speed = min(15, ball.speed + 0.35)
+                ball.speed = min(ball._ball_max, ball.speed + 0.35)
                 ball.vx    = math.copysign(ball.speed, ball.vx)
                 ball.cycle_color()
                 ball.spawn_particles(particles, 20)
@@ -925,12 +970,12 @@ def main():
 
         # ── Win check ─────────────────────────────────────────────────────────
         if player.score >= WINNING_SCORE:
-            winner_name  = "PLAYER"
+            winner_name  = "PLAYER 1" if game_mode == 1 else "PLAYER"
             winner_color = player.color
             state = ST_OVER
             bgm.stop()
         elif ai_pad.score >= WINNING_SCORE:
-            winner_name  = "AI"
+            winner_name  = "PLAYER 2" if game_mode == 1 else "AI"
             winner_color = ai_pad.color
             state = ST_OVER
             bgm.stop()
@@ -945,7 +990,7 @@ def main():
         ai_pad.draw()
         ball.draw()
         for p in particles: p.draw()
-        draw_hud(fonts, player, ai_pad, map_idx)
+        draw_hud(fonts, player, ai_pad, map_idx, game_mode)
 
         pygame.display.flip()
 
